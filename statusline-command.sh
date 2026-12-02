@@ -201,30 +201,32 @@ if [ "$SHOW_HOST" = 1 ]; then
   host_info=$memo_out
 fi
 
-# Git branch + dirty marker, from ONE `git status --porcelain=v2 --branch`
-# (it reports the branch, the commit for a detached HEAD, and the changes).
-# Skips optional locks for safety. Memoised for GIT_TTL seconds per cwd, so
-# the marker can trail an edit by that much.
+# Git branch + dirty marker + stash count, from ONE `git status
+# --porcelain=v2 --branch --show-stash` (it reports the branch, the commit for
+# a detached HEAD, the number of stashes, and the changes). The stash count
+# ("≡2") is there so stashed work isn't forgotten. Skips optional locks for
+# safety. Memoised for GIT_TTL seconds per cwd, so the markers can trail an
+# edit or a stash by that much.
 git_seg() {
-  _head=; _oid=; _dirty=
+  _head=; _oid=; _dirty=; _stash=
   while IFS= read -r _l; do
     case "$_l" in
       "# branch.head "*) _head=${_l#"# branch.head "} ;;
       "# branch.oid "*)  _oid=${_l#"# branch.oid "} ;;
+      "# stash "*)       _stash=${_l#"# stash "} ;;
       "#"*)              ;;
       *)                 _dirty=1; break ;;
     esac
   done <<EOF
-$(git -C "$cwd" --no-optional-locks status --porcelain=v2 --branch 2>/dev/null)
+$(git -C "$cwd" --no-optional-locks status --porcelain=v2 --branch --show-stash 2>/dev/null)
 EOF
   # Detached HEAD: show the short SHA instead (first 7 chars).
   [ "$_head" = "(detached)" ] && _head=${_oid%"${_oid#???????}"}
   [ -n "$_head" ] || return 0
-  if [ -n "$_dirty" ]; then
-    printf " [\033[1;34m%s\033[0;31m *\033[0;32m]" "$_head"
-  else
-    printf " [\033[1;34m%s\033[0;32m]" "$_head"
-  fi
+  printf " [\033[1;34m%s" "$_head"
+  [ -n "$_dirty" ] && printf "\033[0;31m *"
+  [ -n "$_stash" ] && printf "\033[0;33m %s%s" "≡" "$_stash"
+  printf "\033[0;32m]"
 }
 git_branch=""
 if [ "$SHOW_GIT" = 1 ]; then

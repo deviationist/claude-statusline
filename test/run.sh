@@ -89,6 +89,17 @@ check "pr off hides the number" \
 touch "$repo/untracked"
 has "dirty tree gets a * marker" "$(plain "$(render "$(json)")")" "[main *]"
 rm -f "$repo/untracked"
+# Stashes need a commit, so they get their own repo; the main one stays empty.
+srepo="$tmp/stashrepo"; mkdir -p "$srepo"
+sg() { git -C "$srepo" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
+sg init -q; sg symbolic-ref HEAD refs/heads/main
+echo a > "$srepo/f"; sg add f; sg commit -qm init
+echo b > "$srepo/f"; sg stash -q; echo c > "$srepo/f"; sg stash -q
+sjson() { json | sed "s#$repo#$srepo#g"; }
+has "stashes get a ≡N count" "$(plain "$(render "$(sjson)")")" "[main ≡2] | Opus 5.5"
+has "the stash count is yellow" "$(render "$(sjson)")" "${ESC}[0;33m ≡2${ESC}[0;32m]"
+echo d > "$srepo/f"
+has "dirty and stashed: * before ≡N" "$(plain "$(render "$(sjson)")")" "[main * ≡2]"
 printf 'CLAUDE_STATUSLINE_MODEL=0\n' > "$tmp/sl-config"
 hasnot "a toggle in the config file hides its segment" "$(plain "$(render "$(json)")")" "Opus"
 rm -f "$tmp/sl-config"

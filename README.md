@@ -22,7 +22,7 @@ and the conversation above it are drawn. Bars are green / amber / red by fill.)
 |---|---|---|
 | cwd | working directory (`~`-shortened) | always on |
 | `host` | hostname prefix — Linux only (for SSH'd sessions) | `CLAUDE_STATUSLINE_HOST` |
-| `git` | branch + red `*` dirty marker | `CLAUDE_STATUSLINE_GIT` |
+| `git` | branch, red `*` dirty marker and yellow `≡N` stash count (`[main * ≡2]`), so stashed work isn't forgotten | `CLAUDE_STATUSLINE_GIT` |
 | `pr` | PR number, right after the branch (`[main *] #7`); an OSC 8 hyperlink when the terminal supports it | `CLAUDE_STATUSLINE_PR` |
 | `model` | model display name | `CLAUDE_STATUSLINE_MODEL` |
 | `effort` | session reasoning effort, after the model name (`Opus (high)`), or `effort:high` with `model` off; absent when the model has no effort parameter | `CLAUDE_STATUSLINE_EFFORT` |
@@ -209,7 +209,8 @@ CLAUDE_STATUSLINE_USAGE_TTL=30   # seconds to reuse the usage segment
 ```
 
 `0` recomputes that segment on every repaint. A cached git segment can
-trail a change by up to its TTL (the `*` dirty marker, a branch switch).
+trail a change by up to its TTL (the `*` dirty marker, the `≡N` stash
+count, a branch switch).
 A cached entry is only reused for the same inputs: a new cwd or a toggle
 flip renders fresh. Files live per session in
 `$TMPDIR/claude-statusline-$USER/` (override with
