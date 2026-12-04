@@ -266,6 +266,39 @@ claude-usage is a standalone tool with its own CLI (`--text-only`, `--json`,
 `--raw`, `--dir`, per-account tokens, stale-while-revalidate caching); see
 its repo for full docs. The statusline just calls it in `--no-block` mode.
 
+## Viewing a subagent (`mod/`)
+
+When you open a subagent's or teammate's transcript from the tasks list, the
+status line keeps describing the main session: Claude Code builds the
+`statusLine` command's input from the main session only, with no field naming
+the agent on screen ([#83512](https://github.com/anthropics/claude-code/issues/83512)).
+So `model`, `effort` and `ctx` stay the main session's.
+
+`mod/` is a small Claude Code plugin (a "mod") that fills the gap. While an
+agent's transcript is on screen, it rewrites the status line's `model`,
+`effort` and `ctx` segments with that agent's own values, from Claude Code's
+agent list:
+
+```
+~/code/app [main] | Opus 5.5 (xhigh) | ctx:66% | …     main transcript
+~/code/app [main] | Sonnet 5.5 (medium) | ctx:4% | …   a Sonnet subagent on screen
+```
+
+The effort is the one the agent's last request carried (before its first
+request, the one it was set to), and `ctx` is its tokens over its own context
+window. Back on the main transcript the line is the command's own again. It
+needs the `model` and `ctx` segments on: the mod finds the model segment as the
+one right before `ctx`.
+
+Load it for one session, or for every session:
+
+```sh
+claude --plugin-dir ~/code/claude-statusline/mod
+export CLAUDE_CODE_PLUGIN_DIRS=~/code/claude-statusline/mod   # in your shell rc
+```
+
+Mods are an early-access Claude Code API and may change between releases.
+
 ## Caveats
 
 - The usage endpoint (`api.anthropic.com/api/oauth/usage`) is **undocumented** and was reverse-engineered from Claude Code's own traffic. It may change or disappear without notice.
@@ -288,6 +321,12 @@ cheap), the memo cleanup (what it deletes and keeps, the hourly gate, exit
 status) and the installer (dry run, re-runs,
 kept choices, `--minimal`, profile dirs, broken input). CI runs it on Linux
 and macOS.
+
+The mod has its own tests, run by Claude Code against its engine (not in CI):
+
+```sh
+claude plugin test mod
+```
 
 ## License
 
