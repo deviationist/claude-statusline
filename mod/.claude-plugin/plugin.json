@@ -1,0 +1,6 @@
+{
+  "name": "statusline-viewed-agent",
+  "version": "0.1.0",
+  "author": { "name": "Robert S." },
+  "description": "While a subagent's or teammate's transcript is on screen, puts its model, effort and context use in the status line"
+}

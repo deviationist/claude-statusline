@@ -26,7 +26,7 @@ and the conversation above it are drawn. Bars are green / amber / red by fill.)
 | `pr` | PR number, right after the branch (`[main *] #7`); an OSC 8 hyperlink when the terminal supports it | `CLAUDE_STATUSLINE_PR` |
 | `model` | model display name | `CLAUDE_STATUSLINE_MODEL` |
 | `effort` | session reasoning effort, after the model name (`Opus (high)`), or `effort:high` with `model` off; absent when the model has no effort parameter | `CLAUDE_STATUSLINE_EFFORT` |
-| `ctx` | context-window used % | `CLAUDE_STATUSLINE_CTX` |
+| `ctx` | context-window used % (`model`, `effort` and `ctx` describe the main session, also while a subagent's transcript is on screen; the opt-in [mod](#viewing-a-subagent-mod) makes them follow the agent on screen) | `CLAUDE_STATUSLINE_CTX` |
 | `cache` | prompt-cache countdown: time until the conversation's cache goes cold (`cache:52m07s`, or the time it goes cold, `cache:until 14:32`; see [cache format](#cache-format); green → amber → red as it nears expiry), then `cache:cold 180k` with the tokens the next turn re-caches. A cold cache makes the next turn re-process the whole context, so this is a nudge to keep momentum. Read from Claude Code's own `prompt_cache` data (v2.1.251+), so it's exact, not estimated from the transcript. **Opt-in** (off by default) | `CLAUDE_STATUSLINE_CACHE` |
 | `usage` | account spend / rate-limit bars | `CLAUDE_STATUSLINE_USAGE` |
 | `reset` | 5h-session reset countdown (rendered inside `usage`; absent on Ultra, which has no 5h window) | `CLAUDE_STATUSLINE_RESET` |
@@ -118,6 +118,10 @@ switched on or off keeps your choice. It sets up `$CLAUDE_CONFIG_DIR` or
 
 Afterwards, restart open Claude Code sessions and open a new shell.
 
+The installer leaves out the opt-in [mod](#viewing-a-subagent-mod) that
+makes the status line follow a subagent on screen; that section says how to
+load it.
+
 ### By hand
 
 The account-usage bars are provided by the companion
@@ -174,6 +178,9 @@ git clone https://github.com/deviationist/claude-usage.git       ~/code/claude-u
    ```
 
    (Named `/sl` because `/statusline` is a Claude Code built-in.)
+
+4. **Subagent mod** (optional) — so `model`, `effort` and `ctx` follow the
+   agent on screen: see [Viewing a subagent](#viewing-a-subagent-mod).
 
 ## Toggling segments
 
@@ -256,6 +263,7 @@ claude-statusline ──usage bars──▶ claude-usage ──seat label, --all
 | claude-statusline | cwd, git branch + PR, model, effort, context %, cache countdown |
 | + [claude-usage](https://github.com/deviationist/claude-usage) | the usage bars, with the `reset` and `budget` segments inside them. Also a `claude-usage` command for the terminal |
 | + [claude-profile](https://github.com/deviationist/claude-profile) | the `profile` seat label (`Personal (Pro)`), and bars that stay right after an account swap. Only worth it if you switch between several Claude subscriptions |
+| + this repo's [`mod/`](#viewing-a-subagent-mod), loaded | `model`, `effort` and `ctx` that follow the subagent or teammate whose transcript is on screen. Nothing to clone: it's a folder in this repo that Claude Code loads |
 
 So most people want claude-statusline + claude-usage, which is what
 [the installer](#with-the-installer) sets up. claude-profile doesn't need the
@@ -265,6 +273,52 @@ refreshes its cache at launch and after a swap so the bars are current.
 claude-usage is a standalone tool with its own CLI (`--text-only`, `--json`,
 `--raw`, `--dir`, per-account tokens, stale-while-revalidate caching); see
 its repo for full docs. The statusline just calls it in `--no-block` mode.
+
+## Viewing a subagent (`mod/`)
+
+When you open a subagent's or teammate's transcript from the tasks list, the
+status line keeps describing the main session: Claude Code builds the
+`statusLine` command's input from the main session only, with no field naming
+the agent on screen ([#83512](https://github.com/anthropics/claude-code/issues/83512)).
+So `model`, `effort` and `ctx` stay the main session's.
+
+`mod/` is a small Claude Code plugin (a "mod") that fills the gap. While an
+agent's transcript is on screen, it rewrites the status line's `model`,
+`effort` and `ctx` segments with that agent's own values, from Claude Code's
+agent list:
+
+```
+~/code/app [main] | Opus 5.5 (xhigh) | ctx:66% | …     main transcript
+~/code/app [main] | Sonnet 5.5 (medium) | ctx:4% | …   a Sonnet subagent on screen
+```
+
+The effort is the one the agent's last request carried (before its first
+request, the one it was set to), and `ctx` is its tokens over its own context
+window. Back on the main transcript the line is the command's own again. It
+needs the `model` and `ctx` segments on: the mod finds the model segment as the
+one right before `ctx`.
+
+The mod is opt-in: neither the installer nor the by-hand steps load it.
+Without it the status line works as before, and while an agent's transcript
+is on screen it shows the main session's `model`, `effort` and `ctx`. If the
+mod can't find those segments, or fails, the line stays as the command
+printed it.
+
+Load it for one session, or for every session. Use the path you cloned this
+repo to; `~/code/claude-statusline` is an example:
+
+```sh
+# One session
+claude --plugin-dir ~/code/claude-statusline/mod
+
+# Every session: in your shell rc. Keeps any plugin folders already listed.
+export CLAUDE_CODE_PLUGIN_DIRS="${CLAUDE_CODE_PLUGIN_DIRS:+$CLAUDE_CODE_PLUGIN_DIRS:}$HOME/code/claude-statusline/mod"
+```
+
+Start a new Claude Code session afterwards; a running one doesn't pick it up.
+
+Mods are an early-access Claude Code API and may change between releases. The
+mod was built and tested on Claude Code 2.1.336.
 
 ## Caveats
 
@@ -288,6 +342,12 @@ cheap), the memo cleanup (what it deletes and keeps, the hourly gate, exit
 status) and the installer (dry run, re-runs,
 kept choices, `--minimal`, profile dirs, broken input). CI runs it on Linux
 and macOS.
+
+The mod has its own tests, run by Claude Code against its engine (not in CI):
+
+```sh
+claude plugin test mod
+```
 
 ## License
 
