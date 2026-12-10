@@ -89,6 +89,17 @@ check "pr off hides the number" \
 touch "$repo/untracked"
 has "dirty tree gets a * marker" "$(plain "$(render "$(json)")")" "[main *]"
 rm -f "$repo/untracked"
+# Stashes need a commit, so they get their own repo; the main one stays empty.
+srepo="$tmp/stashrepo"; mkdir -p "$srepo"
+sg() { git -C "$srepo" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
+sg init -q; sg symbolic-ref HEAD refs/heads/main
+echo a > "$srepo/f"; sg add f; sg commit -qm init
+echo b > "$srepo/f"; sg stash -q; echo c > "$srepo/f"; sg stash -q
+sjson() { json | sed "s#$repo#$srepo#g"; }
+has "stashes get a ≡N count" "$(plain "$(render "$(sjson)")")" "[main ≡2] | Opus 5.5"
+has "the stash count is yellow" "$(render "$(sjson)")" "${ESC}[0;33m ≡2${ESC}[0;32m]"
+echo d > "$srepo/f"
+has "dirty and stashed: * before ≡N" "$(plain "$(render "$(sjson)")")" "[main * ≡2]"
 printf 'CLAUDE_STATUSLINE_MODEL=0\n' > "$tmp/sl-config"
 hasnot "a toggle in the config file hides its segment" "$(plain "$(render "$(json)")")" "Opus"
 rm -f "$tmp/sl-config"
@@ -160,11 +171,26 @@ cache_tests() {
   check "an exact minute reads NNm00s$t" "$(plain "$(cr "$(pcjson "$(warm 5m 120)")")")" "$line | cache:2m00s"
   check "past expires_at reads cold, even if warm is still true$t" \
     "$(plain "$(cr "$(pcjson "$(warm 1h -5)")")")" "$line | cache:cold"
-  has "cold shows the re-cache tokens, in cyan$t" "$(cr "$(pcjson "$(cold 183412)")")" "cache:${C}cold 183k"
-  has "thousands round to the nearest k$t" "$(plain "$(cr "$(pcjson "$(cold 183600)")")")" "cache:cold 184k"
-  has "millions as M$t" "$(plain "$(cr "$(pcjson "$(cold 1240000)")")")" "cache:cold 1.2M"
-  has "under a thousand as is$t" "$(plain "$(cr "$(pcjson "$(cold 950)")")")" "cache:cold 950"
+  check "cold shows the re-cache tokens$t" "$(plain "$(cr "$(pcjson "$(cold 183412)")")")" \
+    "$line | cache:cold · 183k to re-cache"
+  has "…all in cyan$t" "$(cr "$(pcjson "$(cold 183412)")")" "cache:${C}cold · 183k to re-cache${ESC}[0m"
+  has "thousands round to the nearest k$t" "$(plain "$(cr "$(pcjson "$(cold 183600)")")")" "cache:cold · 184k to"
+  has "millions as M$t" "$(plain "$(cr "$(pcjson "$(cold 1240000)")")")" "cache:cold · 1.2M to"
+  has "under a thousand as is$t" "$(plain "$(cr "$(pcjson "$(cold 950)")")")" "cache:cold · 950 to"
   check "no re-cache count, just cold$t" "$(plain "$(cr "$(pcjson "$(cold null)")")")" "$line | cache:cold"
+  check "a zero count reads as unknown$t" "$(plain "$(cr "$(pcjson "$(cold 0)")")")" "$line | cache:cold"
+  cf() {   # <recache tokens json> <cold format> → the plain line
+    plain "$(cr "$(pcjson "$(cold "$1")")" CLAUDE_STATUSLINE_CACHE_COLD_FORMAT="$2")"
+  }
+  check "cold format cold[ %k]: the terse label$t" "$(cf 183412 'cold[ %k]')" "$line | cache:cold 183k"
+  check "…without a count, the [ ] part is left out$t" "$(cf null 'cold[ %k]')" "$line | cache:cold"
+  check "cold format %n: the exact count$t" "$(cf 183412 'expired[, %n tokens]')" "$line | cache:expired, 183412 tokens"
+  check "%k outside [ ] reads ? without a count$t" "$(cf null 'cold %k')" "$line | cache:cold ?"
+  check "%[ %] %% are literals, unknown tokens stay as typed$t" \
+    "$(cf 183412 '%[%k%] 100%% %q %')" "$line | cache:[183k] 100% %q %"
+  check "an escaped ] inside [ ] doesn't close it$t" "$(cf 183412 'cold[ %[%k%]] !')" "$line | cache:cold [183k] !"
+  check "…and goes with it without a count$t" "$(cf null 'cold[ %[%k%]] !')" "$line | cache:cold !"
+  check "more than one [ ] group$t" "$(cf null '[%k ]cold[ (%n)]')" "$line | cache:cold"
   check "comes after ctx, before the PR$t" \
     "$(plain "$(cr "$(printf '%s' "$(pcjson "$(cold null)")" | sed 's/}$/,"pr":{"number":7}}/')")")" \
     "$repo [main] #7 | Opus 5.5 | ctx:42% | cache:cold"

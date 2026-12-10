@@ -23,8 +23,9 @@
 #                                        rest to 1)
 #   CLAUDE_STATUSLINE_BAR_WIDTH = cells per usage bar          (default 10)
 #   CLAUDE_STATUSLINE_SEP       = separator between usage bars (default " · ")
-#   CLAUDE_STATUSLINE_CACHE_STYLE / CACHE_FORMAT = how the cache countdown
-#                                 reads (see SHOW_CACHE below)
+#   CLAUDE_STATUSLINE_CACHE_STYLE / CACHE_FORMAT / CACHE_COLD_FORMAT
+#                               = how the cache segment reads, warm and
+#                                 cold (see SHOW_CACHE below)
 #   CLAUDE_STATUSLINE_GIT_TTL   = seconds to reuse the git segment   (default 5)
 #   CLAUDE_STATUSLINE_USAGE_TTL = seconds to reuse the usage segment (default 30)
 #                                 0 recomputes on every repaint (see memo below)
@@ -53,7 +54,7 @@ flag SHOW_RESET  CLAUDE_STATUSLINE_RESET
 SHOW_BUDGET=0
 [ "${CLAUDE_STATUSLINE_BUDGET:-0}" = "1" ] && SHOW_BUDGET=1
 # Prompt-cache countdown ("cache:52m07s" or "cache:until 14:32", then
-# "cache:cold 180k"). OPT-IN as well.
+# "cache:cold · 180k to re-cache"). OPT-IN as well.
 SHOW_CACHE=0
 [ "${CLAUDE_STATUSLINE_CACHE:-0}" = "1" ] && SHOW_CACHE=1
 # How it reads, while warm:
@@ -71,6 +72,16 @@ case "$CACHE_STYLE" in
   *)     CACHE_STYLE=relative
          CACHE_FORMAT="${CLAUDE_STATUSLINE_CACHE_FORMAT:-%mm%ss}" ;;
 esac
+# Once cold:
+#   CLAUDE_STATUSLINE_CACHE_COLD_FORMAT = %k tokens the next turn re-caches,
+#                                    short ("180k", "1.2M"), %n the exact
+#                                    count, %% %[ %] a literal % [ ]. Text in
+#                                    [ ] shows only when that count is known
+#                                    (it isn't right after a compaction); a
+#                                    %k or %n outside [ ] reads "?" then.
+#                                    Default "cold[ · %k to re-cache]";
+#                                    "cold[ %k]" = the terse "cold 180k".
+CACHE_COLD_FORMAT="${CLAUDE_STATUSLINE_CACHE_COLD_FORMAT:-cold[ · %k to re-cache]}"
 # Which subscription is this session burning? Rendered by claude-usage at the
 # head of its own segment ("Personal (Pro) 7d▕…"), resolved from the
 # companion claude-profile tool. Effectively AUTO: on by default, but
@@ -201,30 +212,32 @@ if [ "$SHOW_HOST" = 1 ]; then
   host_info=$memo_out
 fi
 
-# Git branch + dirty marker, from ONE `git status --porcelain=v2 --branch`
-# (it reports the branch, the commit for a detached HEAD, and the changes).
-# Skips optional locks for safety. Memoised for GIT_TTL seconds per cwd, so
-# the marker can trail an edit by that much.
+# Git branch + dirty marker + stash count, from ONE `git status
+# --porcelain=v2 --branch --show-stash` (it reports the branch, the commit for
+# a detached HEAD, the number of stashes, and the changes). The stash count
+# ("≡2") is there so stashed work isn't forgotten. Skips optional locks for
+# safety. Memoised for GIT_TTL seconds per cwd, so the markers can trail an
+# edit or a stash by that much.
 git_seg() {
-  _head=; _oid=; _dirty=
+  _head=; _oid=; _dirty=; _stash=
   while IFS= read -r _l; do
     case "$_l" in
       "# branch.head "*) _head=${_l#"# branch.head "} ;;
       "# branch.oid "*)  _oid=${_l#"# branch.oid "} ;;
+      "# stash "*)       _stash=${_l#"# stash "} ;;
       "#"*)              ;;
       *)                 _dirty=1; break ;;
     esac
   done <<EOF
-$(git -C "$cwd" --no-optional-locks status --porcelain=v2 --branch 2>/dev/null)
+$(git -C "$cwd" --no-optional-locks status --porcelain=v2 --branch --show-stash 2>/dev/null)
 EOF
   # Detached HEAD: show the short SHA instead (first 7 chars).
   [ "$_head" = "(detached)" ] && _head=${_oid%"${_oid#???????}"}
   [ -n "$_head" ] || return 0
-  if [ -n "$_dirty" ]; then
-    printf " [\033[1;34m%s\033[0;31m *\033[0;32m]" "$_head"
-  else
-    printf " [\033[1;34m%s\033[0;32m]" "$_head"
-  fi
+  printf " [\033[1;34m%s" "$_head"
+  [ -n "$_dirty" ] && printf "\033[0;31m *"
+  [ -n "$_stash" ] && printf "\033[0;33m %s%s" "≡" "$_stash"
+  printf "\033[0;32m]"
 }
 git_branch=""
 if [ "$SHOW_GIT" = 1 ]; then
@@ -240,13 +253,14 @@ fi
 
 # Prompt cache countdown: how long until the main conversation's cached
 # prefix goes cold ("cache:52m07s"), and once it has, what the next turn will
-# re-cache ("cache:cold 180k"). OPT-IN. Straight from Claude Code's own
+# re-cache ("cache:cold · 180k to re-cache"). OPT-IN. Straight from Claude Code's own
 # `prompt_cache` object (v2.1.251+), whose expires_at is the clock the cache
 # TTL actually runs on, and every cache hit pushes it out again. Absent
 # before the first API response, and silent when caching_observed is false
 # (caching off, or a gateway that doesn't report cache tokens).
 #
-# Style and format come from CACHE_STYLE / CACHE_FORMAT (config section).
+# Style and format come from CACHE_STYLE / CACHE_FORMAT, the cold label from
+# CACHE_COLD_FORMAT (config section).
 # A relative countdown only moves when Claude Code repaints: on activity,
 # every refreshInterval seconds, and once more at expires_at. For ticking
 # seconds set refreshInterval low (1–5); with a long one, use a minutes-only
@@ -291,17 +305,37 @@ if [ "$SHOW_CACHE" = 1 ] && [ "$pc_present" = 1 ]; then
       fi
       cache_info=$(printf " | cache:\033[%sm%s\033[0m" "$col" "$txt")
     else
-      # Cold. Add the re-cache cost when Claude Code knows it (null right
-      # after a compaction, until the next request).
-      cost=""
+      # Cold, read through CACHE_COLD_FORMAT. The re-cache cost is 0 when
+      # Claude Code doesn't know it (null right after a compaction, until
+      # the next request); then any [ ] group is dropped. One left-to-right
+      # pass, like the warm format, so an escape inside [ ] (%]) never
+      # closes the group. Only ASCII is matched, so a multibyte character
+      # like "·" passes through intact even where awk counts bytes.
       pc_recache=${pc_recache%.*}
-      if [ "${pc_recache:-0}" -gt 0 ] 2>/dev/null; then
-        cost=$(awk -v n="$pc_recache" 'BEGIN {
-          if (n >= 1000000) printf " %.1fM", n / 1000000
-          else if (n >= 1000) printf " %dk", int(n / 1000 + 0.5)
-          else printf " %d", n }')
-      fi
-      cache_info=$(printf " | cache:\033[0;36mcold%s\033[0m" "$cost")
+      [ "${pc_recache:-0}" -gt 0 ] 2>/dev/null || pc_recache=0
+      txt=$(awk -v f="$CACHE_COLD_FORMAT" -v n="$pc_recache" 'BEGIN {
+        known = n > 0
+        if (!known)            { k = "?"; n = "?" }
+        else if (n >= 1000000) k = sprintf("%.1fM", n / 1000000)
+        else if (n >= 1000)    k = sprintf("%dk", int(n / 1000 + 0.5))
+        else                   k = sprintf("%d", n)
+        if (known) n = sprintf("%d", n)
+        out = ""; group = 0
+        for (i = 1; i <= length(f); i++) {
+          c = substr(f, i, 1)
+          if (c == "%" && i < length(f)) {
+            d = substr(f, ++i, 1)
+            if      (d == "k") c = k
+            else if (d == "n") c = n
+            else if (d == "%" || d == "[" || d == "]") c = d
+            else               c = "%" d
+          }
+          else if (c == "[" && !group) { group = 1; continue }
+          else if (c == "]" && group)  { group = 0; continue }
+          if (known || !group) out = out c
+        }
+        printf "%s", out }')
+      cache_info=$(printf " | cache:\033[0;36m%s\033[0m" "$txt")
     fi
   fi
 fi

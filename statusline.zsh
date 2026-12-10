@@ -41,7 +41,7 @@ statusline() {
     model   "model name"
     effort  "reasoning effort level (low … max)"
     ctx     "context-window %"
-    cache   "prompt-cache countdown, e.g. cache:52m07s / cache:cold 180k (opt-in)"
+    cache   "prompt-cache countdown, e.g. cache:52m07s / cache:cold · 180k to re-cache (opt-in)"
     git     "git branch + dirty marker"
     pr      "PR number/link"
     host    "hostname prefix (Linux hosts only)"
