@@ -27,7 +27,7 @@ and the conversation above it are drawn. Bars are green / amber / red by fill.)
 | `model` | model display name | `CLAUDE_STATUSLINE_MODEL` |
 | `effort` | session reasoning effort, after the model name (`Opus (high)`), or `effort:high` with `model` off; absent when the model has no effort parameter | `CLAUDE_STATUSLINE_EFFORT` |
 | `ctx` | context-window used % (`model`, `effort` and `ctx` describe the main session, also while a subagent's transcript is on screen; the opt-in [mod](#viewing-a-subagent-mod) makes them follow the agent on screen) | `CLAUDE_STATUSLINE_CTX` |
-| `cache` | prompt-cache countdown: time until the conversation's cache goes cold (`cache:52m07s`, or the time it goes cold, `cache:until 14:32`; see [cache format](#cache-format); green → amber → red as it nears expiry), then `cache:cold 180k` with the tokens the next turn re-caches. A cold cache makes the next turn re-process the whole context, so this is a nudge to keep momentum. Read from Claude Code's own `prompt_cache` data (v2.1.251+), so it's exact, not estimated from the transcript. **Opt-in** (off by default) | `CLAUDE_STATUSLINE_CACHE` |
+| `cache` | prompt-cache countdown: time until the conversation's cache goes cold (`cache:52m07s`, or the time it goes cold, `cache:until 14:32`; see [cache format](#cache-format); green → amber → red as it nears expiry), then `cache:cold · 180k to re-cache` with the tokens the next turn re-caches (the cold label is configurable too). A cold cache makes the next turn re-process the whole context, so this is a nudge to keep momentum. Read from Claude Code's own `prompt_cache` data (v2.1.251+), so it's exact, not estimated from the transcript. **Opt-in** (off by default) | `CLAUDE_STATUSLINE_CACHE` |
 | `usage` | account spend / rate-limit bars | `CLAUDE_STATUSLINE_USAGE` |
 | `reset` | 5h-session reset countdown (rendered inside `usage`; absent on Ultra, which has no 5h window) | `CLAUDE_STATUSLINE_RESET` |
 | `budget` | daily budget on the monthly `$`-cap — what's left ÷ days until it resets, today included (`$300` cap, `$142.50` spent, 11 days left → `$14.32/day`); recalculated on every refresh, so it drops as you spend during the day ([how it's calculated](https://github.com/deviationist/claude-usage#daily-budget)). **Opt-in** (off by default); rendered inside `usage`, only where a `$`-cap is | `CLAUDE_STATUSLINE_BUDGET` |
@@ -245,6 +245,20 @@ CLAUDE_STATUSLINE_CACHE_FORMAT='%mm%ss'    # format for that style
 
 `relative` tokens: `%m` minutes, `%M` minutes two-digit, `%s` seconds two-digit, `%t` total seconds, `%%` a literal `%`. `clock` takes any `strftime` format, in local time. The colour (green → amber → red) and `cold` work the same in both styles.
 
+Once it's cold, one more:
+
+```sh
+CLAUDE_STATUSLINE_CACHE_COLD_FORMAT='cold[ · %k to re-cache]'   # the default
+```
+
+| Cold format | Shows | Without a count |
+|---|---|---|
+| `cold[ · %k to re-cache]` (default) | `cache:cold · 180k to re-cache` | `cache:cold` |
+| `cold[ %k]` | `cache:cold 180k` (the terse label) | `cache:cold` |
+| `expired[, %n tokens]` | `cache:expired, 180412 tokens` | `cache:expired` |
+
+Tokens: `%k` the tokens the next turn re-caches, short (`180k`, `1.2M`), `%n` the exact count, `%%` `%[` `%]` a literal `%` `[` `]`. Text in `[ ]` only shows when Claude Code knows that count, which it doesn't right after a compaction, until the next request. A `%k` or `%n` outside `[ ]` reads `?` then.
+
 Anything the config doesn't set falls back to the same-named process environment variable (e.g. from `settings.json`'s `"env"` block — restart-bound), then defaults to shown.
 
 ## How it fits with claude-usage and claude-profile
@@ -335,8 +349,8 @@ sh test/run.sh
 Hermetic: a fake `$HOME`, a scratch git repo and a stub claude-usage under a
 temp dir, each command run under `env -i`, no network. It covers the rendered
 line (segment order, PR link, toggles), the `cache` segment (every colour
-state, cold, both styles, formats; under bash and sh, with the clock pinned),
-the segment cache (reuse within the TTL, the key, TTL 0, and that a cached
+state, cold and its label, both styles, formats; under bash and sh, with
+the clock pinned), the segment cache (reuse within the TTL, the key, TTL 0, and that a cached
 repaint starts no `git` or `zsh`, which is what makes `refreshInterval: 1`
 cheap), the memo cleanup (what it deletes and keeps, the hourly gate, exit
 status) and the installer (dry run, re-runs,
